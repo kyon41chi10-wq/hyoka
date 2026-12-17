@@ -31,6 +31,25 @@
 `src/hyoka.html` の先頭近くにある `APP_VER` を直すと、ログイン画面の下に出る版表記が変わります。
 **直すたびにここを更新してください。** 反映できたかどうかを、この表記だけで確かめられます。
 
+## Claude に作業を頼むとき
+
+Claude（Cowork / Claude アプリ）には、次の手順で作業してもらいます。
+
+1. 最初にこの README.md を読む
+2. 最新を取り込む（GitHub Desktop の Fetch origin → Pull origin、または同じ内容の `git fetch` / `git pull`）
+3. `src/hyoka.html` を編集する（`index.html` は直接編集しない）
+4. `APP_VER` を更新する
+5. `node src/build.mjs` で `index.html` を作り直す
+6. コミットする
+7. **GitHub Desktop の「Push origin」は Claude が画面操作で押してよい**（Claude の作業環境からの `git push` はできないため）
+8. 1〜2分後に公開URLの版表記（`APP_VER`）が変わったことを確かめて、内容を報告する
+
+Claude 側で用意が必要なもの:
+
+- `ドキュメント\GitHub\hyoka` フォルダへのアクセス許可
+- このフォルダでのファイル削除の許可（git が自分のロックファイル `.lock` を消すため。許可がないと `.git` にロックファイルが残り、GitHub Desktop でもエラーになります）
+- GitHub Desktop の画面操作の許可
+
 ## 2台以上のパソコンで作業するとき
 
 **作業を始める前に必ず GitHub Desktop の「Fetch origin」→「Pull origin」を押してください。**
