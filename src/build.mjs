@@ -1,0 +1,34 @@
+import fs from 'fs';
+import {execSync} from 'child_process';
+/* このファイルがある src/ の1つ上（リポジトリの直下）に index.html を書き出します */
+import path from 'path';
+import {fileURLToPath} from 'url';
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const SRC = path.join(HERE, 'hyoka.html');
+const W   = path.join(HERE, '.tmp');
+const d=fs.readFileSync(SRC,'utf8');
+const s0=d.indexOf('<style>'), s1=d.indexOf('</style>');
+if(s0<0||s1<0) throw new Error('style not found');
+const j0=d.indexOf('<script>', s1);
+const j1=d.lastIndexOf('</script>');
+if(j0<0||j1<0||j1<j0) throw new Error('script not found');
+const pre=d.slice(0,s0);
+const css=d.slice(s0+7,s1);
+const mid=d.slice(s1+8,j0);
+const js=d.slice(j0+8,j1);
+const post=d.slice(j1+9);
+if(post.trim()) throw new Error('unexpected trailing content: '+JSON.stringify(post.slice(0,80)));
+fs.mkdirSync(W,{recursive:true});
+fs.writeFileSync(W+'/_css.css',css); fs.writeFileSync(W+'/_js.js',js);
+fs.mkdirSync(W,{recursive:true});
+execSync(`cleancss -O2 -o ${W}/_css.min.css ${W}/_css.css`);
+execSync(`terser ${W}/_js.js -c -m --toplevel -o ${W}/_js.min.js`);
+const mcss=fs.readFileSync(W+'/_css.min.css','utf8');
+const mjs=fs.readFileSync(W+'/_js.min.js','utf8');
+const SB='<script>window.EVAL_SB={url:"https://drulwfyxfampqdkwboed.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRydWx3Znl4ZmFtcHFka3dib2VkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ2MDQwNjcsImV4cCI6MjEwMDE4MDA2N30._bIb9srwyCN7rUA7DY37JkczP74bCEpmhBKqpdZr-EM",board:"main"};</script>';
+const out='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+ + pre + '<style>' + mcss + '</style></head><body>' + mid + SB + '<script>' + mjs + '</script>\n</body></html>';
+fs.writeFileSync(path.join(ROOT,'index.html'), out);
+const ver=(d.match(/APP_VER\s*=\s*"([^"]*)"/)||[])[1];
+console.log('built', Buffer.byteLength(out), 'bytes  ver='+ver);
