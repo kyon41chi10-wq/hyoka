@@ -412,6 +412,8 @@ textarea.sk-in{min-height:76px;line-height:1.7;resize:vertical}
 @media print{
   @page{size:A4 portrait;margin:11mm 10mm}
   html,body{background:#fff !important}
+  /* 分布バー・凡例・見出しの色は背景色で描いているので、印刷設定に関係なく色を出す */
+  *,*::before,*::after{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}
   body{color:#000;font-size:9.2pt;line-height:1.5}
   .app,.toast,.tip{display:none !important}
   #printRoot{display:block !important}
@@ -688,7 +690,7 @@ var CATEGORIES = [
    "成年後見制度を理解しているか、または必要な方に活用している",
    "適正な個人情報の管理ができている"]}
 ];
-var APP_VER = "2026-12-18 版";
+var APP_VER = "2026-12-18b 版";
 var CIRCLED = ["⓪","1","2","3","4","5","6","7","8"];
 var CAT_MARK = ["","①","②","③","④","⑤","⑥","⑦","⑧","⑨"];
 
