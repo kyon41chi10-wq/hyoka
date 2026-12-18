@@ -420,6 +420,11 @@ textarea.sk-in{min-height:76px;line-height:1.7;resize:vertical}
   .sheet{padding:0}
   .no-print{display:none !important}
 }
+/* PDF保存用：画面の裏で組み立てるシート */
+.pdf-host{position:absolute;left:0;top:0;z-index:-1;background:#fff;color:#000;font-size:9.2pt;line-height:1.5;
+  font-family:"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}
+.pdf-host .sheet{background:#fff;color:#000;padding:0;margin:0 0 8mm}
+.pdf-cover{position:fixed;inset:0;z-index:95;background:var(--plane);display:grid;place-items:center;font-size:15px;font-weight:700;color:var(--ink)}
 /* on-screen preview of the print sheets */
 @media screen{
   body.preview #printRoot{display:block;max-width:1180px;margin:0 auto;padding:0 20px 60px}
@@ -690,7 +695,7 @@ var CATEGORIES = [
    "成年後見制度を理解しているか、または必要な方に活用している",
    "適正な個人情報の管理ができている"]}
 ];
-var APP_VER = "2026-12-18b 版";
+var APP_VER = "2026-12-18c 版";
 var CIRCLED = ["⓪","1","2","3","4","5","6","7","8"];
 var CAT_MARK = ["","①","②","③","④","⑤","⑥","⑦","⑧","⑨"];
 
@@ -2022,6 +2027,100 @@ function categorySheets(){
   }).join("");
 }
 
+/* ---------- PDF保存（Slack添付用） ---------- */
+var PDF_LIBS = [
+  {src:"https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js", ok:function(){ return !!window.html2canvas; }},
+  {src:"https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",       ok:function(){ return !!(window.jspdf && window.jspdf.jsPDF); }}
+];
+function loadPdfLibs(){
+  return PDF_LIBS.reduce(function(p, lib){
+    return p.then(function(){
+      if(lib.ok()) return;
+      return new Promise(function(res, rej){
+        var s = document.createElement("script");
+        s.src = lib.src; s.async = true;
+        s.onload = function(){ lib.ok() ? res() : rej(new Error("lib")); };
+        s.onerror = function(){ rej(new Error("load")); };
+        document.head.appendChild(s);
+      });
+    });
+  }, Promise.resolve());
+}
+/* html（.sheet の並び）をA4縦のPDF 1ファイルにする。1枚に入らないシートは、行や段落の切れ目で次のページへ送る */
+function savePdf(html, filename, btn){
+  var label = btn ? btn.textContent : "";
+  if(btn){ btn.disabled = true; btn.textContent = "PDFを作成中…"; }
+  var MM = 96/25.4, PW = 210, PH = 297, MG = 10, CW = PW - MG*2, CH = PH - MG*2;
+  var pagePx = CH * MM;
+  var cover = document.createElement("div");
+  cover.className = "pdf-cover no-print";
+  cover.innerHTML = '<div>PDFを作成しています…</div>';
+  var host = document.createElement("div");
+  host.className = "pdf-host";
+  host.style.width = Math.round(CW * MM) + "px";
+  host.innerHTML = html;
+  var sy = window.scrollY;
+  document.body.appendChild(host);
+  document.body.appendChild(cover);
+  window.scrollTo(0, 0);
+  function done(){
+    host.remove(); cover.remove(); window.scrollTo(0, sy);
+    if(btn){ btn.disabled = false; btn.textContent = label; }
+  }
+  loadPdfLibs().then(function(){
+    return (document.fonts && document.fonts.ready) ? document.fonts.ready : null;
+  }).then(function(){
+    var pdf = new window.jspdf.jsPDF({unit:"mm", format:"a4", orientation:"portrait", compress:true});
+    var first = true;
+    var sheets = Array.prototype.slice.call(host.querySelectorAll(".sheet"));
+    return sheets.reduce(function(p, sh){
+      return p.then(function(){
+        var top = sh.getBoundingClientRect().top, H = sh.offsetHeight;
+        var cands = Array.prototype.map.call(
+          sh.querySelectorAll("tr, li, h4, p, .sum-sec, .sum-legend, .cat-kpis, .cat-sub, .cat-h1, table"),
+          function(e){ return e.getBoundingClientRect().bottom - top; });
+        /* 1枚をわずかに超えるだけなら、縮めて1枚に収める */
+        var fit = H > pagePx && H <= pagePx * 1.15;
+        var breaks = [0], cur = 0;
+        while(!fit && H - cur > pagePx){
+          var lim = cur + pagePx, best = cur;
+          cands.forEach(function(b){ if(b > cur + 40 && b <= lim && b > best) best = b; });
+          if(best === cur) best = lim;
+          breaks.push(best); cur = best;
+        }
+        breaks.push(H);
+        return window.html2canvas(sh, {scale:2, backgroundColor:"#ffffff", logging:false, scrollX:0, scrollY:0}).then(function(cv){
+          var k = cv.width / sh.offsetWidth;
+          for(var i=0; i<breaks.length-1; i++){
+            var y0 = Math.floor(breaks[i]*k), y1 = Math.min(cv.height, Math.ceil(breaks[i+1]*k));
+            if(y1 - y0 < 2) continue;
+            var c = document.createElement("canvas");
+            c.width = cv.width; c.height = y1 - y0;
+            var g = c.getContext("2d");
+            g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height);
+            g.drawImage(cv, 0, y0, cv.width, y1 - y0, 0, 0, cv.width, y1 - y0);
+            if(!first) pdf.addPage();
+            first = false;
+            var hmm = (y1 - y0) / k / MM, wmm = CW;
+            if(fit){ wmm = CW * CH / hmm; hmm = CH; }
+            pdf.addImage(c.toDataURL("image/jpeg", 0.85), "JPEG", MG + (CW - wmm)/2, MG, wmm, hmm);
+          }
+        });
+      });
+    }, Promise.resolve()).then(function(){
+      var blob = pdf.output("blob");
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = filename;
+      document.body.appendChild(a); a.click();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+      toast("PDFを保存しました（" + pdf.getNumberOfPages() + "ページ）");
+    });
+  }).catch(function(e){
+    if(window.console) console.error(e);
+    toast("PDFを作れませんでした。インターネットにつながっているか確認してください");
+  }).then(done);
+}
+
 function setPrintContent(html){
   document.getElementById("printRoot").innerHTML = html;
 }
@@ -2059,14 +2158,21 @@ function renderPrint(root){
         '</select></div>' +
         '<button class="btn" id="pPrev">プレビュー</button>' +
         '<button class="btn btn-primary" id="pGo">印刷する</button>' +
+        '<button class="btn" id="pPdf">PDFで保存（Slack用）</button>' +
       '</div>' +
       '<p class="note-text" style="margin-top:14px">印刷設定で「背景のグラフィック」をオンにすると、表の見出しや評価の色が出ます。用紙サイズと向きは選んだ内容に合わせて自動で切り替わります（自己評価一覧＝<b>A3横1枚</b>またはA4縦、項目別まとめ＝A4縦・1項目1枚、事業所まとめ＝A4縦、総括表＝A4横1枚）。A3で印刷できないプリンターのときは「A4縦に分割」を選んでください。</p>' +
       '<p class="note-text" style="margin-top:8px">印刷先に「PDFに保存」を選べばPDFになります。<b>提出・保管する正本はこのPDFです。</b>年度末の保存手順は「設定・データ」タブをご覧ください。</p>' +
+      '<p class="note-text" style="margin-top:8px">項目別まとめは「PDFで保存（Slack用）」を押すと、全項目を1つのPDFファイルとして直接保存できます。そのままSlackに添付できます（初回はPDF作成用の部品を読み込むため、インターネット接続が必要です）。</p>' +
     '</div>';
   root.appendChild(card);
 
   var modeSel = card.querySelector("#pMode"), whoWrap = card.querySelector("#pWho");
-  function sync(){ var m = modeSel.value; whoWrap.style.display = (m === "one" || m === "one4") ? "" : "none"; }
+  var pdfBtn = card.querySelector("#pPdf");
+  function sync(){
+    var m = modeSel.value;
+    whoWrap.style.display = (m === "one" || m === "one4") ? "" : "none";
+    pdfBtn.style.display = (m === "cat") ? "" : "none";
+  }
   modeSel.onchange = sync; sync();
 
   function build(){
@@ -2091,6 +2197,9 @@ function renderPrint(root){
       if(document.fonts && document.fonts.ready) document.fonts.ready.then(fitPages);
     }
     setTimeout(function(){ window.print(); }, 140);
+  };
+  pdfBtn.onclick = function(){
+    savePdf(categorySheets(), nameFor("pdf").replace(/\.pdf$/, "_項目別まとめ.pdf"), pdfBtn);
   };
   card.querySelector("#pPrev").onclick = function(){
     document.body.classList.add("preview");
